@@ -1,0 +1,57 @@
+import { FastifyInstance } from 'fastify';
+import { registerEndpointRoutes } from './endpoints';
+import { registerEventRoutes } from './events';
+import { registerDeliveryRoutes } from './deliveries';
+import {
+  WebhookEndpointService,
+  WebhookEventService,
+  DeliveryService
+} from '../services';
+import {
+  EventMatcher,
+  SignatureGenerator,
+  MockHttpClient,
+  DeliveryExecutor,
+  RetryStrategy
+} from '../core';
+
+export interface RouteDeps {
+  endpointService: WebhookEndpointService;
+  eventService: WebhookEventService;
+  deliveryService: DeliveryService;
+  eventMatcher: EventMatcher;
+}
+
+export function createDeps(): RouteDeps {
+  const eventMatcher = new EventMatcher();
+  const signatureGenerator = new SignatureGenerator();
+  const httpClient = new MockHttpClient(1.0, 200, 50);
+  const deliveryExecutor = new DeliveryExecutor(httpClient, signatureGenerator);
+  const retryStrategy = new RetryStrategy();
+
+  const endpointService = new WebhookEndpointService();
+  const eventService = new WebhookEventService(eventMatcher);
+  const deliveryService = new DeliveryService(deliveryExecutor, retryStrategy);
+
+  return {
+    endpointService,
+    eventService,
+    deliveryService,
+    eventMatcher
+  };
+}
+
+export async function registerRoutes(
+  fastify: FastifyInstance,
+  deps: RouteDeps
+): Promise<void> {
+  await fastify.register(async (instance) => {
+    registerEndpointRoutes(instance, deps);
+    registerEventRoutes(instance, deps);
+    registerDeliveryRoutes(instance, deps);
+  }, { prefix: '/api' });
+
+  fastify.get('/health', async () => {
+    return { status: 'ok', timestamp: new Date().toISOString() };
+  });
+}
